@@ -1,22 +1,24 @@
-
-import sqlite3
+import sqlite3 # PY DEN HAZIR GELIYOR
 from datetime import datetime
 from pathlib import Path
 
+# Varsayılan veritabanı yolu: proje içinde data/assistant.db dosyası oluşturulur.
 DEFAULT_DB_PATH = Path("data") / "assistant.db"
 
 
 def _connect(db_path: Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    """Veritabanı klasörünü oluşturur ve bağlantıyı açar."""
+    """Veritabanı klasörünü (yoksa) oluşturur ve SQLite bağlantısı açar."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(db_path)
+    # Satırları sözlük gibi (ör. row["note"]) okuyabilmek için row_factory ayarlanır.
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
-    """Favorites ve history tablolarını yoksa oluşturur."""
+    """İlk kullanımda history ve favorites tablolarını oluşturur."""
     with _connect(db_path) as conn:
+        # GEÇMİŞ TABLOSU: Yapılan her hava durumu sorgusunu saklar.
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS history (
@@ -30,6 +32,8 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
             )
             """
         )
+        # FAVORİ TABLOSU: Kaydedilen şehirleri tutar.
+        # UNIQUE COLLATE NOCASE: "istanbul" ve "İstanbul" aynı şehir sayılsın, tekrar eklenmesin.
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS favorites (
@@ -44,12 +48,15 @@ def init_db(db_path: Path = DEFAULT_DB_PATH) -> None:
             )
             """
         )
+        # İşlemi kalıcı olarak veritabanına yazar (transaction commit).
         conn.commit()
 
 
 def add_history(place: dict, weather: dict, db_path: Path = DEFAULT_DB_PATH) -> dict:
-    """Create (Geçmiş): Yapılan sorguyu history tablosuna ekler."""
+    """CRUD - CREATE (Geçmiş): Yapılan sorguyu history tablosuna yeni satır olarak ekler."""
     init_db(db_path)
+
+    # Kaydedilecek verileri tek bir sözlükte topluyoruz.
     entry = {
         "city": (place.get("name") or "").strip(),
         "country": place.get("country", ""),
@@ -58,7 +65,9 @@ def add_history(place: dict, weather: dict, db_path: Path = DEFAULT_DB_PATH) -> 
         "humidity": weather.get("humidity"),
         "queried_at": datetime.now().isoformat(timespec="seconds"),
     }
+
     with _connect(db_path) as conn:
+        # SQL injection riskini önlemek için ? (parametreli sorgu) kullanıyoruz.
         cursor = conn.execute(
             """
             INSERT INTO history (city, country, temperature, windspeed, humidity, queried_at)
@@ -74,6 +83,7 @@ def add_history(place: dict, weather: dict, db_path: Path = DEFAULT_DB_PATH) -> 
             ),
         )
         conn.commit()
+        # Eklenen kaydın otomatik üretilen id numarasını da geri döneriz.
         entry["id"] = cursor.lastrowid
     return entry
 
@@ -84,7 +94,7 @@ def add_favorite(
     note: str = "",
     db_path: Path = DEFAULT_DB_PATH,
 ) -> tuple[bool, str]:
-    """Create/Update (Favori): Şehri ekler; zaten varsa not/bilgiyi günceller."""
+    """CRUD - CREATE & UPDATE (Favori): Şehri ekler; zaten varsa not ve bilgileri günceller."""
     init_db(db_path)
     city_name = (place.get("name") or "").strip()
     if not city_name:
@@ -94,13 +104,17 @@ def add_favorite(
     temp = weather.get("temperature") if weather else None
 
     with _connect(db_path) as conn:
+        # Büyük/küçük harf fark etmeden bu şehir daha önce favoride var mı diye bakar.
         existing = conn.execute(
             "SELECT id, note FROM favorites WHERE city = ? COLLATE NOCASE",
             (city_name,),
         ).fetchone()
 
+        # Yeni not girildiyse onu kullan; boş bırakıldıysa eski notu koru.
         final_note = note.strip() if note.strip() else (existing["note"] if existing else "")
 
+        # INSERT + ON CONFLICT DO UPDATE:
+        # Şehir yoksa EKLEME (Create), zaten varsa GÜNCELLEME (Update) yapar.
         conn.execute(
             """
             INSERT INTO favorites (city, country, latitude, longitude, last_temperature, note, saved_at)
@@ -131,7 +145,7 @@ def add_favorite(
 
 
 def list_favorites(db_path: Path = DEFAULT_DB_PATH) -> list[dict]:
-    """Read (Favori): Kayıtlı favorileri liste olarak döner."""
+    """CRUD - READ (Favori): Kayıtlı favorileri en yeniden eskiye liste olarak döner."""
     init_db(db_path)
     with _connect(db_path) as conn:
         rows = conn.execute(
@@ -141,7 +155,7 @@ def list_favorites(db_path: Path = DEFAULT_DB_PATH) -> list[dict]:
 
 
 def list_history(limit: int = 50, db_path: Path = DEFAULT_DB_PATH) -> list[dict]:
-    """Read (Geçmiş): Son sorguları liste olarak döner."""
+    """CRUD - READ (Geçmiş): Son yapılan sorguları (varsayılan en fazla 50) liste olarak döner."""
     init_db(db_path)
     with _connect(db_path) as conn:
         rows = conn.execute(
@@ -152,10 +166,11 @@ def list_history(limit: int = 50, db_path: Path = DEFAULT_DB_PATH) -> list[dict]
 
 
 def delete_favorite(city_or_index: str | int, db_path: Path = DEFAULT_DB_PATH) -> tuple[bool, str]:
-    """Delete (Favori): 1 tabanlı sıra numarası veya şehir adına göre favori siler."""
+    """CRUD - DELETE (Favori): 1 tabanlı sıra numarası veya şehir adına göre favori siler."""
     init_db(db_path)
     favorites = list_favorites(db_path)
 
+    # 1. Seçenek: Kullanıcı sıra numarası verdiyse (ör. 1, 2, 3) o kaydın id'sine göre sil.
     if isinstance(city_or_index, int):
         idx = city_or_index - 1
         if 0 <= idx < len(favorites):
@@ -167,6 +182,7 @@ def delete_favorite(city_or_index: str | int, db_path: Path = DEFAULT_DB_PATH) -
             return True, f"'{city_name}' favorilerden silindi."
         return False, "Geçersiz favori numarası."
 
+    # 2. Seçenek: Kullanıcı şehir adı verdiyse büyük/küçük harf duyarsız sil.
     city_name = str(city_or_index).strip()
     with _connect(db_path) as conn:
         cur = conn.execute(
