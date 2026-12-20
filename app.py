@@ -68,22 +68,16 @@ def print_weather(place: dict, weather: dict):
 
 
 if __name__ == "__main__":
-    city_input = input("Hava durumunu öğrenmek istediğiniz şehri girin: ").strip()
+    while True:
+        city_input = input("Hava durumunu öğrenmek istediğiniz şehri girin (çıkmak için 'q'): ").strip()
+        if not city_input:
+            continue
+        if city_input.lower() in ("q", "çıkış", "exit"):
+            print("Programdan çıkılıyor...")
+            break
 
-    try:
-        place_info, current = get_weather(city_input)
-        print_weather(place_info, current)
-    except ValueError as e:
-        print(f"\nUyarı: {e}\n")
-    except LookupError as e:
-        print(f"\nBulunamadı: {e}\n")
-    except requests.exceptions.Timeout:
-        print("\nBağlantı zaman aşımına uğradı. Sunucu geç yanıt verdi, lütfen tekrar deneyin.\n")
-    except requests.exceptions.ConnectionError:
-        print("\nİnternet bağlantısı kurulamadı. Lütfen ağ bağlantınızı kontrol edin.\n")
-    except requests.exceptions.HTTPError:
-        print("\nHava durumu servisinden beklenmeyen bir sunucu hatası döndü.\n")
-    except requests.exceptions.RequestException:
-        print("\nİstek sırasında bir ağ hatası oluştu. Lütfen tekrar deneyin.\n")
-    except Exception:
-        print("\nBeklenmeyen bir hata oluştu. Lütfen girdinizi kontrol edip tekrar deneyin.\n")
+        try:
+            place_info, current = get_weather(city_input)
+            print_weather(place_info, current)
+        except Exception as e:
+            print(f"Hata oluştu veya şehir bulunamadı: {e}")
