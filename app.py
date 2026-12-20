@@ -25,39 +25,7 @@
 #     place_info, current = get_weather(city_input)
 #     print_weather(place_info, current)}
 
-
-
-import requests
-
-
-def get_weather(city: str):
-    if not city:
-        raise ValueError("Lütfen bir şehir adı girin (boş bırakılamaz).")
-
-    geo_url = f"https://geocoding-api.open-meteo.com/v1/search?name={city}&count=1&language=tr"
-    geo_response = requests.get(geo_url, timeout=10)
-    geo_response.raise_for_status()
-    geo_data = geo_response.json()
-
-    results = geo_data.get("results")
-    if not results:
-        raise LookupError(f"'{city}' için konum bulunamadı. Lütfen geçerli bir şehir adı girin.")
-
-    place = results[0]
-
-    weather_url = (
-        f"https://api.open-meteo.com/v1/forecast?"
-        f"latitude={place['latitude']}&longitude={place['longitude']}&current_weather=true"
-    )
-    weather_response = requests.get(weather_url, timeout=10)
-    weather_response.raise_for_status()
-    weather_data = weather_response.json().get("current_weather")
-
-    if not weather_data:
-        raise LookupError("Seçilen konum için güncel hava durumu verisi alınamadı.")
-
-    return place, weather_data
-
+from api_service import get_weather, ApiServiceError
 
 def print_weather(place: dict, weather: dict):
     print("\n" + "=" * 40)
