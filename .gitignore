@@ -2,3 +2,6 @@
 data/*.db
 data/*.db-journal
 __pycache__/
+
+.venv/
+.venv
